@@ -1,0 +1,18 @@
+# Bazi firmware/Bluetooth paketleri chroot icinde postinst asamasinda
+# (udev/rfkill donanim algilamasi calismadigi icin) hata verip TUM
+# build'i durdurabiliyor. Bunlari -1 ile "pinliyoruz" ki apt bunlari
+# baska bir paketin bagimliligi/onerisi olarak bile kurmaya calismasin.
+# ISO gercek donanimda calistiginda kullanici gerekirse bu firmware'i
+# elle (internet varken) kurabilir; bu pin sadece build'in patlamasini engeller.
+
+Package: firmware-realtek-rtl8723cs-bt
+Pin: release *
+Pin-Priority: -1
+
+Package: firmware-realtek-rtl8723bs-bt
+Pin: release *
+Pin-Priority: -1
+
+Package: bluez-firmware
+Pin: release *
+Pin-Priority: -1

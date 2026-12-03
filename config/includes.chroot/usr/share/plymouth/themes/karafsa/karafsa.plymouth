@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Karafsa
+Description=Karafsa OS acilis temasi (kirmizi K + kilic logosu)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/karafsa
+ScriptFile=/usr/share/plymouth/themes/karafsa/karafsa.script

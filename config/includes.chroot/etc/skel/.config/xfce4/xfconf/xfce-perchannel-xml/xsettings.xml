@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<channel name="xsettings" version="1.0">
+  <property name="Net" type="empty">
+    <property name="ThemeName" type="string" value="Greybird-dark"/>
+    <property name="IconThemeName" type="string" value="ePapirus-Dark"/>
+  </property>
+  <property name="Gtk" type="empty">
+    <!-- Kan kirmizisi renk paleti -->
+    <property name="ColorScheme" type="string" value="selected_bg_color:#8b0000\nselected_fg_color:#ffffff\nlink_color:#c1121f\nbg_color:#0d0d0d\nfg_color:#e6e6e6\nbase_color:#120303\ntext_color:#f0e6e6"/>
+  </property>
+  <property name="Xfce" type="empty">
+    <property name="LastCustomMenusChanged" type="int" value="0"/>
+  </property>
+</channel>

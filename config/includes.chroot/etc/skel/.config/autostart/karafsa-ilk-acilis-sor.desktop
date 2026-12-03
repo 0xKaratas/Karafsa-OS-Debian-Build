@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Karafsa Ilk Kurulum Sorusu
+Exec=/usr/local/bin/karafsa-ilk-acilis-sor
+X-GNOME-Autostart-Delay=8
+NoDisplay=true
+OnlyShowIn=XFCE;

@@ -1,0 +1,22 @@
+/.build/
+/cache/
+/chroot/
+/images/
+*.iso
+*.log
+karafsa-build-*.log
+*.lock
+__pycache__/
+*.py[cod]
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Local generated output
+rootfs/
+dist/
+*.tar.zst

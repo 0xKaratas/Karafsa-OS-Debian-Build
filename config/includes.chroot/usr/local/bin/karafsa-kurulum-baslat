@@ -1,0 +1,79 @@
+#!/bin/bash
+# Karafsa OS - Kurulum Sonrasi Paket Indirici
+#
+# ISO icine gomulmeyen agir pentest araclarini (metasploit, ghidra,
+# wireshark, burpsuite vb.) internet varken indirir. Bu sayede ISO
+# kucuk kalir ve derleme sirasinda paket cakismasi riski azalir.
+
+set -e
+set -o pipefail
+
+RESET="\033[0m"
+GREEN="\033[92m"
+RED="\033[91m"
+YELLOW="\033[93m"
+CYAN="\033[96m"
+
+MARKER="$HOME/.config/karafsa/postinstall-done"
+PKG_FILE="/usr/share/karafsa/postinstall-packages.txt"
+
+mkdir -p "$HOME/.config/karafsa"
+
+echo -e "${CYAN}=== Karafsa OS Kurulum Sonrasi Paket Indirici ===${RESET}\n"
+
+if [ -f "$MARKER" ]; then
+    echo -e "${YELLOW}Bu daha once calistirilmis gibi gorunuyor (${MARKER} mevcut).${RESET}"
+    read -p "Yine de tekrar calistirmak istiyor musun? (e/H): " yanit
+    if [[ ! "$yanit" =~ ^[eE]$ ]]; then
+        echo "Iptal edildi."
+        exit 0
+    fi
+fi
+
+if ! ping -c 1 -W 3 deb.debian.org > /dev/null 2>&1; then
+    echo -e "${RED}Internet baglantisi bulunamadi.${RESET}"
+    echo "Internete baglandiktan sonra bu araci tekrar calistir."
+    read -p "Kapatmak icin Enter'a bas..."
+    exit 1
+fi
+
+if [ ! -f "$PKG_FILE" ]; then
+    echo -e "${RED}Paket listesi bulunamadi: $PKG_FILE${RESET}"
+    read -p "Kapatmak icin Enter'a bas..."
+    exit 1
+fi
+
+echo -e "${CYAN}Depo listeleri guncelleniyor...${RESET}"
+pkexec apt-get update
+
+# Yorum satirlarini ve bos satirlari atlayarak paket listesini oku
+PACKAGES=$(grep -v '^#' "$PKG_FILE" | grep -v '^\s*$')
+TOTAL=$(echo "$PACKAGES" | wc -l)
+
+echo -e "${CYAN}$TOTAL paket kurulacak. Bu, internet hizina gore 15-45 dk surebilir.${RESET}\n"
+
+FAILED=""
+COUNT=0
+for pkg in $PACKAGES; do
+    COUNT=$((COUNT + 1))
+    echo -e "${YELLOW}[$COUNT/$TOTAL]${RESET} $pkg kuruluyor..."
+    if pkexec apt-get install -y "$pkg" 2>&1 | tail -3; then
+        echo -e "${GREEN}[OK]${RESET} $pkg"
+    else
+        echo -e "${RED}[BASARISIZ]${RESET} $pkg (atlandi, devam ediliyor)"
+        FAILED="$FAILED $pkg"
+    fi
+    echo ""
+done
+
+date > "$MARKER"
+
+echo -e "\n${GREEN}=== Tamamlandi ===${RESET}"
+if [ -n "$FAILED" ]; then
+    echo -e "${YELLOW}Su paketler kurulamadi, elle deneyebilirsin:${RESET}"
+    echo "$FAILED"
+else
+    echo -e "${GREEN}Tum paketler basariyla kuruldu.${RESET}"
+fi
+
+read -p "Kapatmak icin Enter'a bas..."

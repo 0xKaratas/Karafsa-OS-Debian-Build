@@ -1,0 +1,10 @@
+PRETTY_NAME="Karafsa OS"
+NAME="Karafsa"
+VERSION_ID="1.0"
+VERSION="1.0 (Kirmizi)"
+VERSION_CODENAME=kirmizi
+ID=karafsa
+ID_LIKE=debian
+HOME_URL="https://example.com/karafsa"
+SUPPORT_URL="https://example.com/karafsa/support"
+BUG_REPORT_URL="https://example.com/karafsa/bugs"

@@ -1,0 +1,15 @@
+[Configuration]
+FontName=Monospace 11
+ColorForeground=#d8d8d8
+ColorBackground=#0a0505
+ColorCursor=#c1121f
+ColorSelection=#8b0000
+ColorPalette=#1a0a0a;#ff2a2a;#b80000;#ff6a3d;#8b0000;#ff4d4d;#d10000;#d0d0d0;#4a4a4a;#ff5555;#e00000;#ff8a5c;#ff0000;#ff7a7a;#ff3333;#ffffff
+ColorBold=#ff3333
+TabActivityColor=#c1121f
+TitleMode=2
+MiscAlwaysShowTabs=FALSE
+MiscBell=FALSE
+MiscCursorBlinks=TRUE
+MiscDefaultGeometry=100x30
+ScrollingBar=GTK_SCROLL_STEP_BACKWARD

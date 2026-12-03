@@ -1,0 +1,70 @@
+name: Karafsa OS ISO derle
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "config/**"
+      - "auto/**"
+      - "build.sh"
+      - ".github/workflows/build-iso.yml"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - name: Repoyu al
+        uses: actions/checkout@v4
+
+      # ubuntu-latest runner'inda varsayilan bos disk genelde ~14-20GB'dir;
+      # Kali+XFCE+pentest araclariyla live-build bu alani asip "No space left
+      # on device" ile TUM build'i yarim birakabiliyor. Kullanilmayan onceden
+      # kurulu yazilimlari (.NET, Android SDK, GHC/Haskell, Docker imajlari)
+      # silerek onceden yer aciyoruz. Bu adim sadece runner'i etkiler,
+      # Karafsa OS'un icerigini degistirmez.
+      - name: Runner'da disk alani ac
+        run: |
+          echo "Once bos alan:" && df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL "$AGENT_TOOLSDIRECTORY" || true
+          sudo docker image prune -a -f 2>/dev/null || true
+          echo "Sonra bos alan:" && df -h /
+
+      # build.sh; GPG anahtarini kontrol eder/indirir, gerekli araclari kurar,
+      # calistirma izinlerini onarir, paket listelerini dogrular ve ancak
+      # tum bu on kontroller gectikten sonra "lb build" calistirir. Ayni
+      # betigi hem yerelde hem burada kullanmak, CI'da yerelde gorulmeyen
+      # farkli bir hataya duşulmesini onler.
+      - name: ISO derle (build.sh)
+        run: |
+          chmod +x build.sh
+          sudo ./build.sh
+        working-directory: ${{ github.workspace }}
+
+      - name: ISO dosyasini bul
+        id: findiso
+        run: |
+          ISO_FILE=$(ls -- *.iso 2>/dev/null | head -n1 || true)
+          if [ -z "$ISO_FILE" ]; then
+            echo "ISO bulunamadi, build.sh loglarina bakin." >&2
+            exit 1
+          fi
+          echo "iso_file=$ISO_FILE" >> "$GITHUB_OUTPUT"
+
+      - name: ISO'yu artifact olarak yukle
+        uses: actions/upload-artifact@v4
+        with:
+          name: karafsa-os-iso
+          path: ${{ steps.findiso.outputs.iso_file }}
+          retention-days: 14
+
+      - name: Build loglarini yukle (basarisiz olursa incelemek icin)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            *.log
+            .build/
+          retention-days: 7

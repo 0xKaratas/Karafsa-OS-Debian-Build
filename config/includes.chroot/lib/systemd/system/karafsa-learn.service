@@ -1,0 +1,12 @@
+[Unit]
+Description=KarafsaAI Otonom Ogrenme Motoru (internetten pentest taktikleri/kod ogrenir)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/mkdir -p -m 0777 /var/lib/karafsa/learned
+ExecStart=/usr/local/bin/karafsaai --learn --quiet
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=0

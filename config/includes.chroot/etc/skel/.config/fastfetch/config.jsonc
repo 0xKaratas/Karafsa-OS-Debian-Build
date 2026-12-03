@@ -1,0 +1,30 @@
+// Karafsa OS - fastfetch config
+// Terminal acilinca kirmizi K logosu + "I use Karafsa OS btw" sozu gosterir.
+{
+    "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+    "logo": {
+        "type": "data",
+        "source": "   ██╗  ██╗\n   ██║ ██╔╝\n   █████╔╝\n   ██╔═██╗\n   ██║  ██╗\n   ╚═╝  ╚═╝",
+        "color": { "1": "red" },
+        "padding": { "top": 1, "right": 2 }
+    },
+    "display": {
+        "separator": " : "
+    },
+    "modules": [
+        { "type": "custom", "format": "\u001b[1;31mKaraFSA-OS\u001b[0m" },
+        "break",
+        "os",
+        "kernel",
+        "uptime",
+        "packages",
+        "shell",
+        "de",
+        "wm",
+        "terminal",
+        "cpu",
+        "memory",
+        "break",
+        { "type": "custom", "format": "\u001b[0;31mI use Karafsa OS btw\u001b[0m" }
+    ]
+}

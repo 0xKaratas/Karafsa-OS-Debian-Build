@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Karafsa Kurulumu Baslat
+Comment=Pentest araclarini (Metasploit, Ghidra, Wireshark vb.) indir
+Exec=xfce4-terminal --title=Karafsa-Kurulum -e /usr/local/bin/karafsa-kurulum-baslat
+Icon=system-software-install
+Terminal=false
+Categories=System;

@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""
+KarafsaAI Yonlendirici (Router) v2 - Ollama tool-calling tabanli.
+
+Kullanicinin yazdigi (yad penceresinden veya argumandan gelen) metni bir
+yerel modele (Ollama) gonderir, model 3 araçtan birini secer:
+
+  - recon_baslat  -> guvenlik testi / hedef tarama (mevcut karafsaai script'i,
+                      exploit adiminda HALA "y" onayi ister - bu DEGISMEZ)
+  - kod_calistir  -> genel kodlama/otomasyon gorevi (ör. "bir yilan oyunu yap"),
+                      karafsaai-kodagent.py araciligiyla izole bir dizinde
+                      yazilir/calistirilir/hata olursa duzeltilir
+  - web_arama     -> gunluk/genel sorular icin tarayicida arama
+
+API key gerekmez, tamamen yerel calisir (Ollama http://127.0.0.1:11434).
+Ollama veya model yoksa/ulasilamazsa eski anahtar-kelime tabanli mantiga
+(fallback_route) duser.
+"""
+import difflib
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+
+
+def duckduckgo_search(query, limit=5):
+    """Belirsiz cumleleri anlamlandirmak icin kisa bir web arama yapar.
+    (kodagent.py'daki ile ayni mantik, bagimsizlik icin burada tekrarlandi.)"""
+    try:
+        q = urllib.parse.quote(query)
+        req = urllib.request.Request(
+            f"https://html.duckduckgo.com/html/?q={q}",
+            headers={"User-Agent": "Mozilla/5.0"},
+        )
+        with urllib.request.urlopen(req, timeout=12) as resp:
+            html = resp.read().decode(errors="ignore")
+        results = []
+        for m in re.finditer(
+            r'result__a[^>]*href="([^"]+)"[^>]*>(.*?)</a>.*?result__snippet[^>]*>(.*?)</a>',
+            html, re.DOTALL,
+        ):
+            _, title, snippet = m.groups()
+            title = re.sub(r"<.*?>", "", title).strip()
+            snippet = re.sub(r"<.*?>", "", snippet).strip()
+            results.append(f"{title} {snippet}")
+            if len(results) >= limit:
+                break
+        return " ".join(results)
+    except Exception:
+        return ""
+import urllib.parse
+import urllib.request
+
+MODEL = os.environ.get("KARAFSA_MODEL", "qwen2.5:7b")
+HOME = os.path.expanduser("~")
+WORKDIR_BASE = os.path.join(HOME, "karafsa-kod")
+
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "recon_baslat",
+            "description": (
+                "Bir IP/domain hedefi icin guvenlik testi (nmap/whatweb/gobuster "
+                "recon) baslatir. SADECE kullanici acikca bir hedefi taramak, "
+                "sizmak veya pentest yapmak istedigini belirtirse cagir."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "hedef": {"type": "string", "description": "IP adresi veya domain"},
+                    "mod": {
+                        "type": "string",
+                        "enum": ["recon", "exploit", "osint"],
+                        "description": "recon: pasif tarama, exploit: bulgulara gore saldiri onerisi (yine y onayi ister), osint: acik kaynak istihbarat",
+                    },
+                },
+                "required": ["hedef"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "kod_calistir",
+            "description": (
+                "Genel amacli bir programlama/otomasyon gorevini (ör. 'terminalde "
+                "bir yilan oyunu yap', 'bu CSV dosyasini analiz eden script yaz') "
+                "Python/bash olarak yazip izole bir gecici dizinde calistirir, "
+                "hata olursa otomatik duzeltip tekrar dener. Guvenlik/saldiri "
+                "araci DEGILDIR; hedef tarama veya exploit icin bunun yerine "
+                "recon_baslat kullanilir."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"gorev": {"type": "string", "description": "Kullanicinin istedigi gorevin tarifi"}},
+                "required": ["gorev"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "web_arama",
+            "description": "Pentest/hedef ile ilgisi olmayan gunluk/genel bir soru icin internette arama yapar.",
+            "parameters": {
+                "type": "object",
+                "properties": {"sorgu": {"type": "string"}},
+                "required": ["sorgu"],
+            },
+        },
+    },
+]
+
+SYSTEM_PROMPT = (
+    "Sen KarafsaAI'sin, Karafsa OS'un yerel yapay zeka yonlendiricisisin. "
+    "Kullanicinin yazdigi cumleyi anlayip elindeki 3 araçtan "
+    "(recon_baslat, kod_calistir, web_arama) en uygun olanini sec ve cagir. "
+    "- IP/domain/hedef tarama, sizma testi, pentest istegi varsa: recon_baslat\n"
+    "- Kod yazma/calistirma, script, oyun, otomasyon istegi varsa: kod_calistir\n"
+    "- Bunlarin disindaki genel sorular/istekler icin: web_arama\n"
+    "Sadece bir arac cagir, ekstra aciklama yazma."
+)
+
+
+def ollama_chat(messages, tools=None):
+    payload = {"model": MODEL, "messages": messages, "stream": False}
+    if tools:
+        payload["tools"] = tools
+    req = urllib.request.Request(
+        "http://127.0.0.1:11434/api/chat",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return json.loads(resp.read())
+
+
+def recon_baslat(hedef, mod="recon"):
+    cmd = f"/usr/local/bin/karafsaai {shlex.quote(hedef)}" if hedef else "/usr/local/bin/karafsaai"
+    if hedef and mod and mod != "web":
+        cmd += f" --mode {shlex.quote(mod)}"
+    subprocess.Popen(["xfce4-terminal", "--title=KarafsaAI", "-e", cmd])
+
+
+def web_arama(sorgu):
+    url = f"https://www.google.com/search?q={urllib.parse.quote(sorgu)}"
+    subprocess.Popen(["firefox-esr", url])
+
+
+def kod_calistir(gorev):
+    """Genel kodlama gorevini karafsaai-kodagent.py'a devreder (izole workdir, retry).
+    NOT: Bu, guvenlik_terminali'ndeki (recon/exploit) onay mekanizmasindan AYRIDIR
+    ve onu degistirmez - o mekanizma hala aktif ve atlanamaz."""
+    os.makedirs(WORKDIR_BASE, exist_ok=True)
+    workdir = tempfile.mkdtemp(prefix="gorev-", dir=WORKDIR_BASE)
+    inner = f"python3 /usr/local/bin/karafsaai-kodagent.py {shlex.quote(gorev)} {shlex.quote(workdir)}; exec bash"
+    subprocess.Popen(["xfce4-terminal", "--title=KarafsaAI - Kod Calistiriyor", "-e", f"bash -c {shlex.quote(inner)}"])
+
+
+def fallback_route(text):
+    """Ollama/model ulasilamazsa devreye giren anahtar kelime tabanli mantik.
+
+    v2: tek kelime eslesmesinde durmuyor, her kategori icin bir skor
+    topluyor (kac farkli anahtar kelime/kalip eslesti + IP/domain bonusu)
+    ve en yuksek skora sahip kategoriyi seciyor.
+
+    v3: hic anahtar kelime eslesmezse (cumle listede olmayan kelimelerle
+    kurulmussa) pes etmiyor - cumleyi DuckDuckGo'da arayip donen
+    baslik/aciklama metinlerini ayni anahtar kelime listeleriyle tekrar
+    puanliyor. Boylece "bir tarayici oyunu yazar misin" gibi listede
+    birebir olmayan ama arama sonuclarinda "oyun", "yazilim" gibi
+    kelimeler cikan cumleler de dogru kategoriye yonlenebiliyor. Arama
+    sonucu da belirsizse son care olarak dogrudan tarayicida arama acar.
+    """
+    SECURITY_WORDS = [
+        "tara", "taramasi", "taraması", "tarat", "nmap", "hedef", "pentest",
+        "ctf", "zafiyet", "zaafiyet", "sizma", "sızma", "exploit", "eksploit",
+        "port", "recon", "hacking", "hack", "hackle", "sqlmap", "nikto",
+        "gir", "kir", "kır", "saldir", "saldır", "osint", "keşfet", "kesfet",
+        "whatweb", "gobuster", "enum4linux", "hydra", "brute", "bruteforce",
+        "kaba kuvvet", "parola kir", "parola kır", "şifre kir", "şifre kır",
+        "sifre kir", "acik ara", "açık ara", "güvenlik testi",
+        "guvenlik testi", "sizma testi", "sızma testi", "vulnerab",
+        "vulnerabilite", "cve", "payload", "reverse shell", "ters kabuk",
+        "ters shell", "metasploit", "msfvenom", "msfconsole", "wireshark",
+        "trafik dinle", "ağ dinle", "ag dinle", "ağ tara", "ag tara",
+        "ip tara", "dns tara", "subdomain", "alt alan adi", "alt alan adı",
+        "wifi kir", "wifi kır", "aircrack", "mac degistir", "mac değiştir",
+        "anonim ol", "tor kullan", "vpn baglan", "vpn bağlan", "proxy kullan",
+        "backdoor", "arka kapi", "arka kapı", "trojan", "rootkit",
+        "yetki yukselt", "yetki yükselt", "privilege escalation",
+        "dinleyici ac", "dinleyici aç", "zafiyet tara", "zaafiyet tara",
+        "sizinti", "sızıntı", "veri sizdir", "keylogger", "phishing",
+        "oltalama", "sosyal muhendislik", "sosyal mühendislik",
+    ]
+    CODE_WORDS = [
+        "kod yaz", "script", "oyun yap", "oyun yaz", "program yaz",
+        "otomasyon", "yazilim yaz", "yazılım yaz", "uygulama yap",
+        "uygulama yaz", "uygulama gelistir", "uygulama geliştir",
+        "araç yap", "arac yap", "fonksiyon yaz", "terminal araci",
+        "terminal aracı", "komut satiri", "komut satırı", "cli",
+        "konsol araci", "konsol aracı", "shell script", "bash araci",
+        "bash aracı", "izleme araci", "izleme aracı", "yedekleme araci",
+        "yedekleme aracı", "log araci", "log aracı", "class yaz",
+        "sinif yaz", "sınıf yaz", "hesap makinesi", "web sitesi yap",
+        "site yap", "bot yap", "bot yaz", "discord bot", "telegram bot",
+        "api yaz", "rest api", "mikroservis", "sunucu yaz", "server yaz",
+        "veritabani", "veritabanı", "database", "dosya analiz",
+        "csv analiz", "excel analiz", "e-tablo", "grafik ciz", "grafik çiz",
+        "algoritma", "kütüphane", "kutuphane", "library", "framework",
+        "python", "bash", "javascript", "kodla", "derle", "compile",
+        "debug", "hata ayikla", "hata ayıkla", "refactor", "optimize et",
+        "test yaz", "unit test", "otomatik", "kur bana", "yap bana",
+        "gelistir", "geliştir", "scraper yaz", "veri kazi", "veri kazı",
+        "web scraping", "regex yaz", "sifreleme yaz", "şifreleme yaz",
+        "parola uretici", "parola üretici", "şifre üretici", "sifre uretici",
+        "docker dosyasi", "docker dosyası", "yaml yaz", "config yaz",
+        "pdf olustur", "pdf oluştur", "chat uygulamasi", "chat uygulaması",
+        "makine ogrenmesi", "makine öğrenmesi", "yapay zeka modeli",
+    ]
+
+    low = text.lower()
+    tokens = re.findall(r"[a-zçöşğüıâî]+", low)
+    ip_re = re.search(
+        r"\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b|\b([a-zA-Z0-9-]+\.[a-zA-Z]{2,})\b",
+        text,
+    )
+
+    def fuzzy_hit(keyword, threshold=0.82):
+        """Yazim hatalarina/eksik-fazla harfe toleransli eslesme.
+
+        Once birebir alt-dize aramasi dener (hizli); bulamazsa kelimenin
+        her bir onemli parcasini (kaba kuvvet -> kaba, kuvvet) cumledeki
+        kelimelerle difflib benzerlik orani uzerinden karsilastirir. Coklu
+        kelimeli kaliplarda YANLIS pozitifi azaltmak icin parcalarin HEPSİ
+        (yaklasik da olsa) cumlede bulunmali.
+        """
+        if keyword in low:
+            return True
+        parts = [p for p in keyword.split() if len(p) >= 3]
+        if not parts:
+            return False
+        for part in parts:
+            if not any(
+                tok == part
+                or tok.startswith(part)  # turkce ekler: "yaz" -> "yazsana"
+                or part.startswith(tok)
+                or difflib.SequenceMatcher(None, part, tok).ratio() >= threshold
+                for tok in tokens
+            ):
+                return False
+        return True
+
+    sec_score = sum(1 for w in SECURITY_WORDS if fuzzy_hit(w))
+    code_score = sum(1 for w in CODE_WORDS if fuzzy_hit(w))
+    if ip_re:
+        sec_score += 2  # IP/domain gorulmesi guclu bir sinyal
+
+    if sec_score == 0 and code_score == 0:
+        # Hicbir anahtar kelime eslesmedi -> cumleyi internette arayip
+        # sonuclardaki kelimelere gore tekrar puanlamayi dene.
+        context = duckduckgo_search(text)
+        if context:
+            ctx_low = context.lower()
+            sec_score = sum(1 for w in SECURITY_WORDS if w in ctx_low)
+            code_score = sum(1 for w in CODE_WORDS if w in ctx_low)
+
+        if sec_score == 0 and code_score == 0:
+            # Arama sonuclari da belirsizse en guvenli secenek: direkt arama sonucunu goster.
+            web_arama(text)
+            return
+
+    if sec_score >= code_score and sec_score > 0:
+        recon_baslat(ip_re.group(0) if ip_re else "", "recon")
+    elif code_score > 0:
+        kod_calistir(text)
+    else:
+        web_arama(text)
+
+
+def route(text):
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": text},
+    ]
+    try:
+        resp = ollama_chat(messages, tools=TOOLS)
+    except Exception as e:
+        print(f"Ollama'ya ulasilamadi ({e}); anahtar kelime moduna dusuluyor.")
+        fallback_route(text)
+        return
+
+    msg = resp.get("message", {})
+    calls = msg.get("tool_calls") or []
+    if not calls:
+        fallback_route(text)
+        return
+
+    call = calls[0]
+    fn = call.get("function", {})
+    name = fn.get("name")
+    args = fn.get("arguments") or {}
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except Exception:
+            args = {}
+
+    if name == "recon_baslat":
+        recon_baslat(args.get("hedef", ""), args.get("mod", "recon"))
+    elif name == "kod_calistir":
+        kod_calistir(args.get("gorev", text))
+    elif name == "web_arama":
+        web_arama(args.get("sorgu", text))
+    else:
+        fallback_route(text)
+
+
+def ask_input():
+    try:
+        out = subprocess.run(
+            [
+                "yad", "--entry", "--title=KarafsaAI",
+                "--text=Ne yapmami istersin?",
+                "--width=520", "--height=80",
+                "--button=Gonder:0", "--button=Vazgec:1",
+                "--fixed", "--undecorated", "--close-on-unfocus",
+                "--posx=-10", "--posy=32",
+            ],
+            capture_output=True, text=True, timeout=30,
+        )
+        if out.returncode != 0:
+            return ""
+        return out.stdout.strip()
+    except FileNotFoundError:
+        print("yad kurulu degil.")
+        return ""
+    except subprocess.TimeoutExpired:
+        return ""
+
+
+def main():
+    text = " ".join(sys.argv[1:]) if len(sys.argv) > 1 else ask_input()
+    if not text:
+        return
+    route(text)
+
+
+if __name__ == "__main__":
+    main()

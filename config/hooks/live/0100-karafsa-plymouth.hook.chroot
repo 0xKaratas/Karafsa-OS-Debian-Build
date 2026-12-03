@@ -1,0 +1,6 @@
+#!/bin/sh
+set -e
+# Karafsa acilis temasini varsayilan yap
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+    plymouth-set-default-theme -R karafsa || plymouth-set-default-theme karafsa || true
+fi

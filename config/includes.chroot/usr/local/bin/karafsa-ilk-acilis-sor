@@ -1,0 +1,32 @@
+#!/bin/bash
+# Karafsa OS - Ilk acilista bir kere sorulan kurulum penceresi.
+# Marker dosyasi soru GOSTERILDIGI anda yazilir (cevap ne olursa olsun),
+# boylece bu pencere kullanicinin omru boyunca sadece BIR KERE cikar.
+
+ASK_MARKER="$HOME/.config/karafsa/postinstall-asked"
+
+mkdir -p "$HOME/.config/karafsa"
+
+# Zaten sorulmus (ya da kurulum tamamlanmis) - bir daha gosterme.
+if [ -f "$ASK_MARKER" ] || [ -f "$HOME/.config/karafsa/postinstall-done" ]; then
+    exit 0
+fi
+
+# Soruyu gosterdigimiz anda isaretle - "Daha Sonra" dese bile bir daha sormayacagiz.
+touch "$ASK_MARKER"
+
+if ! command -v yad > /dev/null 2>&1; then
+    exit 0
+fi
+
+yad --title="Karafsa OS Kurulumu" \
+    --text="Pentest araclarini (Metasploit, Ghidra, Wireshark, Burpsuite vb.) simdi internetten indirip kurmak ister misin?\n\nBu islem internet hizina gore 15-45 dakika surebilir. Istersen bunu daha sonra masaustundeki 'Karafsa Kurulumu Baslat' simgesinden de calistirabilirsin (bu pencere bir daha cikmayacak)." \
+    --button="Evet, Simdi Kur:0" \
+    --button="Daha Sonra:1" \
+    --width=460 --center --on-top
+
+if [ $? -eq 0 ]; then
+    xfce4-terminal --title="Karafsa-Kurulum" -e /usr/local/bin/karafsa-kurulum-baslat &
+fi
+
+exit 0

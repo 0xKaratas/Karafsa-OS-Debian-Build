@@ -1,0 +1,71 @@
+# Karafsa OS - kurulum sonrasi indirilen pentest araclari
+# Bu dosya karafsa-kurulum-baslat tarafindan okunur.
+# ISO'ya gomulmez, boylece ISO kucuk kalir ve derleme sirasinda
+# paket cakismasi riski azalir. Internet varsa kurulumdan sonra
+# masaustundeki "Karafsa Kurulumu Baslat" ile indirilir.
+
+# --- recon ---
+nmap
+masscan
+netdiscover
+arp-scan
+dnsutils
+whois
+traceroute
+tcpdump
+wireshark
+tshark
+netcat-traditional
+socat
+proxychains4
+macchanger
+hping3
+
+# --- webapp ---
+nikto
+sqlmap
+whatweb
+wpscan
+dirb
+gobuster
+wfuzz
+zaproxy
+burpsuite
+
+# --- exploitation (Kali deposu gerektirir) ---
+metasploit-framework
+hydra
+john
+hashcat
+aircrack-ng
+crackmapexec
+responder
+wordlists
+seclists
+
+# --- forensics-re ---
+binwalk
+foremost
+sleuthkit
+autopsy
+radare2
+gdb
+gdb-multiarch
+ghidra
+strace
+ltrace
+file
+exiftool
+steghide
+ropper
+
+# --- osint ---
+theharvester
+dnsrecon
+dnsenum
+sherlock
+spiderfoot
+recon-ng
+photon
+sn0int
+osrframework

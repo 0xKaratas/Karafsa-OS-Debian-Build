@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=KarafsaAI Ogrenme
+Comment=KarafsaAI arka planda internetten ogrenir
+Exec=sh -c "sleep 90 && /usr/local/bin/karafsaai --learn --quiet"
+X-GNOME-Autostart-enabled=true
+NoDisplay=true

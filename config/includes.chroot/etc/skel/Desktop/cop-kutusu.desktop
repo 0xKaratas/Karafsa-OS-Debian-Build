@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Cop Kutusu
+Icon=user-trash-full
+Exec=thunar trash:///
+Terminal=false
+Categories=System;

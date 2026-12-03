@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+lb config noauto \
+	--distribution bookworm \
+	--architectures amd64 \
+	--archive-areas "main contrib non-free non-free-firmware" \
+	--debian-installer live \
+	--debian-installer-gui true \
+	--binary-images iso-hybrid \
+	--iso-application "Karafsa OS" \
+	--iso-publisher "Karafsa Project" \
+	--iso-volume "Karafsa" \
+	--linux-packages linux-image \
+	--bootappend-live "boot=live components username=karafsa hostname=karafsa timezone=Europe/Istanbul locales=tr_TR.UTF-8 keyboard-layouts=tr" \
+	--apt-recommends false \
+	--apt-options "--yes -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30" \
+	--memtest none \
+	"${@}"

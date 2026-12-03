@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Karafsa Ayarlari
+Icon=preferences-system
+Exec=karafsa-settings
+Terminal=false
+Categories=System;Settings;

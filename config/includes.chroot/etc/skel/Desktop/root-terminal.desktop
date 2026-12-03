@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Root Terminal
+Icon=utilities-terminal
+Exec=pkexec xfce4-terminal --title="Root Terminal - KARAFSA"
+Terminal=false
+Categories=System;TerminalEmulator;

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=KarafsaAI
+Comment=Otonom guvenlik testi asistani - recon, OSINT, exploit zinciri, internet ogrenme, anonim mod
+Icon=/usr/share/icons/karafsa/karafsa-k.png
+Exec=/usr/local/bin/karafsaai-router
+Terminal=false
+Categories=System;Security;

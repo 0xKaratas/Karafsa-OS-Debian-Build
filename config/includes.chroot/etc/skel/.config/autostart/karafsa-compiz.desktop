@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Karafsa Cube Effect
+Comment=xfwm4 yerine compiz'i pencere yoneticisi olarak baslatir (kup efekti icin)
+Exec=sh -c "sleep 2 && compiz --replace ccp & emerald --replace &"
+X-GNOME-Autostart-enabled=true
+NoDisplay=false

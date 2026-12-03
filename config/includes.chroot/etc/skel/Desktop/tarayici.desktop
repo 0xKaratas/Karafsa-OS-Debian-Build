@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Tarayici
+Icon=firefox-esr
+Exec=firefox-esr
+Terminal=false
+Categories=Network;WebBrowser;

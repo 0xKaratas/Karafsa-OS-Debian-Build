@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Bilgisayarim
+Icon=drive-harddisk
+Exec=thunar /
+Terminal=false
+Categories=System;FileManager;

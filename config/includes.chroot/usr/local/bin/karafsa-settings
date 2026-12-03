@@ -1,0 +1,494 @@
+#!/usr/bin/env python3
+"""Karafsa Ayarlari - genis kapsamli ozellestirme paneli.
+
+Gorunum, terminal, masaustu, fastfetch, efektler ve KarafsaAI davranisi
+icin tek pencerelik yad GUI. Degisiklikler hem ~/.config/karafsa/settings.conf
+dosyasina yazilir hem de xfconf-query / dogrudan config dosyalari ile canli
+sisteme uygulanir.
+"""
+import configparser
+import json
+import os
+import re
+import subprocess
+import sys
+
+CONF_DIR = os.path.expanduser("~/.config/karafsa")
+CONF_PATH = os.path.join(CONF_DIR, "settings.conf")
+FASTFETCH_PATH = os.path.expanduser("~/.config/fastfetch/config.jsonc")
+TERMINALRC_PATH = os.path.expanduser("~/.config/xfce4/terminal/terminalrc")
+POSTINSTALL_DONE_MARKER = os.path.join(CONF_DIR, "postinstall-done")
+POSTINSTALL_SCRIPT = "/usr/local/bin/karafsa-kurulum-baslat"
+
+WALLPAPERS = {
+    "Karafsa (varsayilan)": "/usr/share/backgrounds/karafsa/karafsa-wallpaper.png",
+    "Karafsa (duz siyah)": "/usr/share/backgrounds/karafsa/karafsa-plain.png",
+}
+
+ACCENTS = {
+    "Kan kirmizisi (varsayilan)": "#a32d2d",
+    "Koyu bordo": "#6e000a",
+    "Parlak kirmizi": "#e6141e",
+    "Celik gri": "#3c3e44",
+    "Koyu mavi": "#1e3a5f",
+    "Zumrut yesili": "#1e5f3a",
+    "Mor": "#5f1e5f",
+    "Turuncu": "#c9601b",
+}
+
+THEME_MODES = {
+    "Karanlik (varsayilan)": ("Adwaita-dark", True),
+    "Aydinlik": ("Adwaita", False),
+}
+
+ICON_THEMES = ["Adwaita", "Papirus-Dark", "Papirus", "Numix", "elementary-xfce-dark", "elementary-xfce"]
+CURSOR_THEMES = ["DMZ-White", "DMZ-Black", "Adwaita", "Bibata-Modern-Ice", "Bibata-Modern-Classic"]
+
+PANEL_POSITIONS = {
+    "Ustte (varsayilan)": "p=6;x=0;y=0",
+    "Altta": "p=10;x=0;y=0",
+}
+
+CLOCK_FORMATS = {
+    "24 saat (varsayilan)": "%H:%M",
+    "12 saat (AM/PM)": "%I:%M %p",
+    "24 saat + tarih": "%H:%M - %d/%m/%Y",
+}
+
+TERMINAL_SCHEMES = {
+    "Kirmizi (varsayilan)": {
+        "fg": "#ffffff", "bg": "#0a0000",
+        "palette": "#1c1c1c;#a32d2d;#4e9a06;#c4a000;#3465a4;#75507b;#06989a;#d3d7cf;"
+                   "#555753;#ef2929;#8ae234;#fce94f;#729fcf;#ad7fa8;#34e2e2;#eeeeec",
+    },
+    "Yesil (klasik terminal)": {
+        "fg": "#00ff00", "bg": "#000000",
+        "palette": "#000000;#00cc00;#00ff00;#00aa00;#008800;#00dd00;#00ff88;#ffffff;"
+                   "#333333;#00ff00;#00ff00;#00ff00;#00ff00;#00ff00;#00ff00;#ffffff",
+    },
+    "Mavi (soguk)": {
+        "fg": "#dbeeff", "bg": "#001020",
+        "palette": "#0a1929;#c94040;#2e9e6b;#c9a227;#3b82c4;#8a5fbf;#2eb8c4;#dbeeff;"
+                   "#333333;#e05656;#3fbf85;#e0bc3a;#5a9fdc;#a37fdc;#3fd0dc;#ffffff",
+    },
+    "Siyah-beyaz (sade)": {
+        "fg": "#e0e0e0", "bg": "#0d0d0d",
+        "palette": "#0d0d0d;#8a8a8a;#8a8a8a;#8a8a8a;#8a8a8a;#8a8a8a;#8a8a8a;#e0e0e0;"
+                   "#4d4d4d;#ffffff;#ffffff;#ffffff;#ffffff;#ffffff;#ffffff;#ffffff",
+    },
+}
+
+FASTFETCH_MODULES = ["os", "kernel", "uptime", "packages", "shell", "de", "wm", "terminal", "cpu", "gpu", "memory", "disk"]
+FASTFETCH_LABELS = {
+    "os": "Isletim sistemi", "kernel": "Kernel", "uptime": "Calisma suresi",
+    "packages": "Kurulu paket sayisi", "shell": "Kabuk (shell)", "de": "Masaustu ortami",
+    "wm": "Pencere yoneticisi", "terminal": "Terminal", "cpu": "Islemci (CPU)",
+    "gpu": "Ekran karti (GPU)", "memory": "Bellek (RAM)", "disk": "Disk",
+}
+
+AI_MODELS = ["qwen2.5:7b (varsayilan, dengeli)", "qwen2.5-coder:7b (kodlamada guclu)", "qwen2.5:3b (hafif, dusuk RAM)", "qwen2.5:14b (guclu, 16GB+ RAM ister)"]
+
+DEFAULTS = {
+    "panel_icon_size": "28",
+    "accent": "Kan kirmizisi (varsayilan)",
+    "wallpaper": "Karafsa (varsayilan)",
+    "theme_mode": "Karanlik (varsayilan)",
+    "icon_theme": "Adwaita",
+    "cursor_theme": "DMZ-White",
+    "panel_position": "Ustte (varsayilan)",
+    "clock_format": "24 saat (varsayilan)",
+    "desktop_icon_size": "48",
+    "notifications_enabled": "true",
+    "terminal_font": "Monospace",
+    "terminal_font_size": "12",
+    "terminal_opacity": "100",
+    "terminal_scheme": "Kirmizi (varsayilan)",
+    "ff_os": "true", "ff_kernel": "true", "ff_uptime": "true",
+    "ff_packages": "true", "ff_shell": "true", "ff_de": "true",
+    "ff_wm": "true", "ff_terminal": "true", "ff_cpu": "true",
+    "ff_gpu": "false", "ff_memory": "true", "ff_disk": "false",
+    "compiz_cube_enabled": "true",
+    "ai_model": "qwen2.5:7b (varsayilan, dengeli)",
+    "ai_learn_enabled": "true",
+    "ai_anon_default": "false",
+    "ai_force_fallback": "false",
+}
+
+
+def load_conf():
+    cfg = configparser.ConfigParser()
+    cfg["ayarlar"] = dict(DEFAULTS)
+    if os.path.exists(CONF_PATH):
+        cfg.read(CONF_PATH)
+        if "ayarlar" not in cfg:
+            cfg["ayarlar"] = dict(DEFAULTS)
+    return cfg
+
+
+def save_conf(cfg):
+    os.makedirs(CONF_DIR, exist_ok=True)
+    with open(CONF_PATH, "w") as fh:
+        cfg.write(fh)
+
+
+def run(cmd, timeout=10):
+    try:
+        subprocess.run(cmd, check=False, capture_output=True, timeout=timeout)
+    except Exception:
+        pass
+
+
+def out_of(cmd):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
+        return r.stdout
+    except Exception:
+        return ""
+
+
+# --- Gorunum ---
+
+def apply_panel_icon_size(size):
+    run(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/icon-size", "-n", "-t", "int", "-s", str(size)])
+    run(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/icon-size", "-s", str(size)])
+
+
+def apply_wallpaper(path):
+    if not os.path.exists(path):
+        return
+    for prop in out_of(["xfconf-query", "-c", "xfce4-desktop", "-l"]).splitlines():
+        if prop.endswith("/last-image") or prop.endswith("/image-path"):
+            run(["xfconf-query", "-c", "xfce4-desktop", "-p", prop, "-s", path])
+
+
+def apply_accent(hex_color):
+    css_dir = os.path.expanduser("~/.config/gtk-3.0")
+    os.makedirs(css_dir, exist_ok=True)
+    css_path = os.path.join(css_dir, "karafsa-accent.css")
+    with open(css_path, "w") as fh:
+        fh.write(
+            "/* Karafsa Ayarlari tarafindan otomatik uretildi */\n"
+            "@define-color karafsa_accent %s;\n"
+            "*:selected { background-color: %s; }\n" % (hex_color, hex_color)
+        )
+
+
+def apply_theme_mode(theme_name, prefer_dark):
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Net/ThemeName", "-n", "-t", "string", "-s", theme_name])
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Net/ThemeName", "-s", theme_name])
+    val = "1" if prefer_dark else "0"
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Gtk/ApplicationPreferDarkTheme", "-n", "-t", "bool", "-s", val])
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Gtk/ApplicationPreferDarkTheme", "-s", val])
+
+
+def apply_icon_theme(name):
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Net/IconThemeName", "-n", "-t", "string", "-s", name])
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Net/IconThemeName", "-s", name])
+
+
+def apply_cursor_theme(name):
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Gtk/CursorThemeName", "-n", "-t", "string", "-s", name])
+    run(["xfconf-query", "-c", "xsettings", "-p", "/Gtk/CursorThemeName", "-s", name])
+
+
+def apply_panel_position(pos_str):
+    run(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/position", "-n", "-t", "string", "-s", pos_str])
+    run(["xfconf-query", "-c", "xfce4-panel", "-p", "/panels/panel-1/position", "-s", pos_str])
+
+
+def apply_clock_format(fmt):
+    listing = out_of(["xfconf-query", "-c", "xfce4-panel", "-p", "/plugins", "-l"])
+    for line in listing.splitlines():
+        m = re.match(r"^(/plugins/plugin-\d+)$", line.strip())
+        if not m:
+            continue
+        plugin_path = m.group(1)
+        ptype = out_of(["xfconf-query", "-c", "xfce4-panel", "-p", plugin_path]).strip()
+        if ptype == "clock":
+            prop = plugin_path + "/digital-format"
+            run(["xfconf-query", "-c", "xfce4-panel", "-p", prop, "-n", "-t", "string", "-s", fmt])
+            run(["xfconf-query", "-c", "xfce4-panel", "-p", prop, "-s", fmt])
+
+
+def apply_desktop_icon_size(size):
+    run(["xfconf-query", "-c", "xfce4-desktop", "-p", "/desktop-icons/icon-size", "-n", "-t", "int", "-s", str(size)])
+    run(["xfconf-query", "-c", "xfce4-desktop", "-p", "/desktop-icons/icon-size", "-s", str(size)])
+
+
+def apply_notifications(enabled):
+    autostart_dir = os.path.expanduser("~/.config/autostart")
+    os.makedirs(autostart_dir, exist_ok=True)
+    dest = os.path.join(autostart_dir, "xfce4-notifyd.desktop")
+    src = "/etc/xdg/autostart/xfce4-notifyd.desktop"
+    base = "[Desktop Entry]\nType=Application\nName=Notifications\nExec=xfce4-notifyd\n"
+    if os.path.exists(src):
+        with open(src) as fh:
+            base = fh.read()
+    lines = [l for l in base.splitlines() if not l.startswith("Hidden=")]
+    if not enabled:
+        lines.append("Hidden=true")
+    with open(dest, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+# --- Terminal ---
+
+def apply_terminal(font, size, opacity, scheme_name):
+    os.makedirs(os.path.dirname(TERMINALRC_PATH), exist_ok=True)
+    scheme = TERMINAL_SCHEMES.get(scheme_name, TERMINAL_SCHEMES[DEFAULTS["terminal_scheme"]])
+    lines = [
+        "[Configuration]",
+        "FontName=%s %s" % (font, size),
+        "ColorForeground=%s" % scheme["fg"],
+        "ColorBackground=%s" % scheme["bg"],
+        "ColorPalette=%s" % scheme["palette"],
+    ]
+    try:
+        opacity_val = int(float(opacity))
+    except Exception:
+        opacity_val = 100
+    if opacity_val < 100:
+        lines.append("BackgroundMode=TRANSPARENT")
+        lines.append("BackgroundOpacity=%d" % opacity_val)
+    with open(TERMINALRC_PATH, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+# --- fastfetch ---
+
+def apply_fastfetch(selected_keys):
+    if not os.path.exists(FASTFETCH_PATH):
+        return
+    try:
+        with open(FASTFETCH_PATH) as fh:
+            raw = fh.read()
+        # Yorumlari at, JSON olarak parse et
+        no_comments = re.sub(r"//.*", "", raw)
+        data = json.loads(no_comments)
+    except Exception:
+        return
+
+    new_modules = [data["modules"][0]] if data.get("modules") else []
+    new_modules.append("break")
+    for key in FASTFETCH_MODULES:
+        if key in selected_keys:
+            new_modules.append(key)
+    new_modules.append("break")
+    if data.get("modules") and isinstance(data["modules"][-1], dict):
+        new_modules.append(data["modules"][-1])
+
+    data["modules"] = new_modules
+    with open(FASTFETCH_PATH, "w") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=4)
+
+
+# --- Efektler ---
+
+def apply_compiz_cube(enabled):
+    # NOT: "compiz-check.service" adinda bir birim projede hic tanimli degildi,
+    # o yuzden buradaki eski systemctl cagrisi sessizce hicbir sey yapmiyordu.
+    # Compiz zaten calisiyorsa dogrudan plugin listesini degistirmek riskli;
+    # basit ve guvenli yontem: autostart girisini ac/kapat.
+    autostart_dir = os.path.expanduser("~/.config/autostart")
+    os.makedirs(autostart_dir, exist_ok=True)
+    dest = os.path.join(autostart_dir, "karafsa-compiz.desktop")
+    src = "/etc/skel/.config/autostart/karafsa-compiz.desktop"
+    base = "[Desktop Entry]\nType=Application\nName=Compiz\nExec=compiz --replace ccp\n"
+    if os.path.exists(src):
+        with open(src) as fh:
+            base = fh.read()
+    lines = [l for l in base.splitlines() if not l.startswith("Hidden=")]
+    if not enabled:
+        lines.append("Hidden=true")
+    with open(dest, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+# --- KarafsaAI ---
+
+def apply_ai_model(model_choice):
+    model_name = model_choice.split(" ")[0]
+    env_dir = os.path.expanduser("~/.config/environment.d")
+    os.makedirs(env_dir, exist_ok=True)
+    with open(os.path.join(env_dir, "karafsa-ai.conf"), "w") as fh:
+        fh.write("KARAFSA_MODEL=%s\n" % model_name)
+    shellrc_line = 'export KARAFSA_MODEL="%s"\n' % model_name
+    bashrc = os.path.expanduser("~/.bashrc")
+    try:
+        content = open(bashrc).read() if os.path.exists(bashrc) else ""
+        content = re.sub(r"^export KARAFSA_MODEL=.*\n", "", content, flags=re.MULTILINE)
+        content += "\n# Karafsa Ayarlari tarafindan ayarlandi\n" + shellrc_line
+        with open(bashrc, "w") as fh:
+            fh.write(content)
+    except Exception:
+        pass
+
+
+def combo_field(label, options, current):
+    ordered = [current] + [o for o in options if o != current]
+    return "--field=%s:CB" % label, "!".join(ordered)
+
+
+def launch_postinstall():
+    """Agir pentest araclarini (bkz. postinstall-packages.txt) simdi, kullanicinin
+    istedigi anda indirip kurmaya baslatir. Ayarlar formunun "Uygula" akisindan
+    tamamen bagimsizdir; ISO'ya gomulmeyen bu araclari kurmak icin baska bir
+    yol (ilk-acilis sorusu, masaustu simgesi) kacirilmis olsa bile buradan
+    her zaman tekrar baslatilabilir."""
+    if not os.path.exists(POSTINSTALL_SCRIPT):
+        run(["yad", "--error", "--title=Karafsa Ayarlari",
+             "--text=Kurulum araci bulunamadi: %s" % POSTINSTALL_SCRIPT,
+             "--button=Tamam:0"])
+        return
+    try:
+        subprocess.Popen(
+            ["xfce4-terminal", "--title=Karafsa-Kurulum", "-e", POSTINSTALL_SCRIPT]
+        )
+    except FileNotFoundError:
+        # xfce4-terminal yoksa (baska bir DE/WM), yine de dogrudan calistir.
+        subprocess.Popen([POSTINSTALL_SCRIPT])
+
+
+def show_form():
+    cfg = load_conf()["ayarlar"]
+
+    fields = []
+
+    # --- Gorunum ---
+    fields += ["--field=<b>GORUNUM</b>:LBL", ""]
+    fields += ["--field=Panel/K butonu boyutu (px):SCL", "%s!16..48!2" % cfg.get("panel_icon_size", DEFAULTS["panel_icon_size"])]
+    fields += combo_field("Duvar kagidi", list(WALLPAPERS.keys()), cfg.get("wallpaper", DEFAULTS["wallpaper"]))
+    fields += combo_field("Vurgu rengi", list(ACCENTS.keys()), cfg.get("accent", DEFAULTS["accent"]))
+    fields += combo_field("Tema modu", list(THEME_MODES.keys()), cfg.get("theme_mode", DEFAULTS["theme_mode"]))
+    fields += combo_field("Ikon temasi", ICON_THEMES, cfg.get("icon_theme", DEFAULTS["icon_theme"]))
+    fields += combo_field("Fare imleci temasi", CURSOR_THEMES, cfg.get("cursor_theme", DEFAULTS["cursor_theme"]))
+    fields += combo_field("Panel konumu", list(PANEL_POSITIONS.keys()), cfg.get("panel_position", DEFAULTS["panel_position"]))
+    fields += combo_field("Saat formati", list(CLOCK_FORMATS.keys()), cfg.get("clock_format", DEFAULTS["clock_format"]))
+    fields += ["--field=Masaustu simge boyutu (px):SCL", "%s!24..96!4" % cfg.get("desktop_icon_size", DEFAULTS["desktop_icon_size"])]
+    fields += ["--field=Bildirimler acik:CHK", cfg.get("notifications_enabled", DEFAULTS["notifications_enabled"])]
+
+    # --- Terminal ---
+    fields += ["--field=<b>TERMINAL</b>:LBL", ""]
+    fields += ["--field=Terminal yazi tipi:", cfg.get("terminal_font", DEFAULTS["terminal_font"])]
+    fields += ["--field=Terminal yazi boyutu:SCL", "%s!8..24!1" % cfg.get("terminal_font_size", DEFAULTS["terminal_font_size"])]
+    fields += ["--field=Terminal seffaflik (%):SCL", "%s!30..100!5" % cfg.get("terminal_opacity", DEFAULTS["terminal_opacity"])]
+    fields += combo_field("Terminal renk semasi", list(TERMINAL_SCHEMES.keys()), cfg.get("terminal_scheme", DEFAULTS["terminal_scheme"]))
+
+    # --- fastfetch ---
+    fields += ["--field=<b>FASTFETCH (terminal acilis bilgisi)</b>:LBL", ""]
+    for key in FASTFETCH_MODULES:
+        fields += ["--field=%s goster:CHK" % FASTFETCH_LABELS[key], cfg.get("ff_%s" % key, DEFAULTS.get("ff_%s" % key, "false"))]
+
+    # --- Efektler ---
+    fields += ["--field=<b>EFEKTLER</b>:LBL", ""]
+    fields += ["--field=Compiz 3D kup efekti acik:CHK", cfg.get("compiz_cube_enabled", DEFAULTS["compiz_cube_enabled"])]
+
+    # --- KarafsaAI ---
+    fields += ["--field=<b>KARAFSAAI</b>:LBL", ""]
+    fields += combo_field("Kullanilacak model", AI_MODELS, cfg.get("ai_model", DEFAULTS["ai_model"]))
+    fields += ["--field=Ogrenme zamanlayicisi acik (--learn):CHK", cfg.get("ai_learn_enabled", DEFAULTS["ai_learn_enabled"])]
+    fields += ["--field=Varsayilan olarak Tor uzerinden calissin (--anon):CHK", cfg.get("ai_anon_default", DEFAULTS["ai_anon_default"])]
+    fields += ["--field=Sadece anahtar kelime modu (Ollama'yi kullanma):CHK", cfg.get("ai_force_fallback", DEFAULTS["ai_force_fallback"])]
+
+    # --- Kurulum (ISO'ya gomulmeyen agir pentest araclari) ---
+    fields += ["--field=<b>KURULUM</b>:LBL", ""]
+    kurulum_durumu = (
+        "Ek araclar daha once kuruldu (asagidaki butonla tekrar calistirabilirsin)."
+        if os.path.exists(POSTINSTALL_DONE_MARKER)
+        else "Ek araclar (Metasploit, Ghidra, Wireshark, Burpsuite vb.) henuz kurulmadi."
+    )
+    fields += ["--field=%s:LBL" % kurulum_durumu, ""]
+
+    cmd = [
+        "yad", "--form", "--title=Karafsa Ayarlari",
+        "--width=480", "--height=640", "--text=Karafsa OS - tam ozellestirme paneli",
+        "--button=Uygula:0", "--button=Ek Araclari Simdi Kur:2", "--button=Vazgec:1", "--scroll",
+    ] + fields
+
+    out = subprocess.run(cmd, capture_output=True, text=True)
+
+    # "Ek Araclari Simdi Kur" butonu: form alanlarina hic dokunmadan, sadece
+    # kurulum sonrasi indiriciyi baslatir. Boylece kullanici goruntu/terminal
+    # ayarlarini degistirmeden, istedigi an bu ekrandan kurulumu tetikleyebilir.
+    if out.returncode == 2:
+        launch_postinstall()
+        return
+
+    if out.returncode != 0 or not out.stdout.strip():
+        return
+
+    parts = out.stdout.strip().split("|")
+    # Etiket (LBL) satirlari da bos deger dondurur, hepsi sirayla parts icinde.
+    idx = 0
+    def nxt():
+        nonlocal idx
+        v = parts[idx] if idx < len(parts) else ""
+        idx += 1
+        return v
+
+    nxt()  # GORUNUM baslik
+    cfg["panel_icon_size"] = nxt().split(".")[0]
+    cfg["wallpaper"] = nxt()
+    cfg["accent"] = nxt()
+    cfg["theme_mode"] = nxt()
+    cfg["icon_theme"] = nxt()
+    cfg["cursor_theme"] = nxt()
+    cfg["panel_position"] = nxt()
+    cfg["clock_format"] = nxt()
+    cfg["desktop_icon_size"] = nxt().split(".")[0]
+    cfg["notifications_enabled"] = "true" if nxt().upper() == "TRUE" else "false"
+
+    nxt()  # TERMINAL baslik
+    cfg["terminal_font"] = nxt()
+    cfg["terminal_font_size"] = nxt().split(".")[0]
+    cfg["terminal_opacity"] = nxt().split(".")[0]
+    cfg["terminal_scheme"] = nxt()
+
+    nxt()  # FASTFETCH baslik
+    for key in FASTFETCH_MODULES:
+        cfg["ff_%s" % key] = "true" if nxt().upper() == "TRUE" else "false"
+
+    nxt()  # EFEKTLER baslik
+    cfg["compiz_cube_enabled"] = "true" if nxt().upper() == "TRUE" else "false"
+
+    nxt()  # KARAFSAAI baslik
+    cfg["ai_model"] = nxt()
+    cfg["ai_learn_enabled"] = "true" if nxt().upper() == "TRUE" else "false"
+    cfg["ai_anon_default"] = "true" if nxt().upper() == "TRUE" else "false"
+    cfg["ai_force_fallback"] = "true" if nxt().upper() == "TRUE" else "false"
+
+    parser = configparser.ConfigParser()
+    parser["ayarlar"] = dict(cfg)
+    save_conf(parser)
+
+    # --- Uygula ---
+    apply_panel_icon_size(cfg["panel_icon_size"])
+    apply_wallpaper(WALLPAPERS.get(cfg["wallpaper"], ""))
+    apply_accent(ACCENTS.get(cfg["accent"], ACCENTS[DEFAULTS["accent"]]))
+    theme_name, prefer_dark = THEME_MODES.get(cfg["theme_mode"], THEME_MODES[DEFAULTS["theme_mode"]])
+    apply_theme_mode(theme_name, prefer_dark)
+    apply_icon_theme(cfg["icon_theme"])
+    apply_cursor_theme(cfg["cursor_theme"])
+    apply_panel_position(PANEL_POSITIONS.get(cfg["panel_position"], PANEL_POSITIONS[DEFAULTS["panel_position"]]))
+    apply_clock_format(CLOCK_FORMATS.get(cfg["clock_format"], CLOCK_FORMATS[DEFAULTS["clock_format"]]))
+    apply_desktop_icon_size(cfg["desktop_icon_size"])
+    apply_notifications(cfg["notifications_enabled"] == "true")
+
+    apply_terminal(cfg["terminal_font"], cfg["terminal_font_size"], cfg["terminal_opacity"], cfg["terminal_scheme"])
+
+    selected_ff = {k for k in FASTFETCH_MODULES if cfg.get("ff_%s" % k) == "true"}
+    apply_fastfetch(selected_ff)
+
+    apply_compiz_cube(cfg["compiz_cube_enabled"] == "true")
+
+    apply_ai_model(cfg["ai_model"])
+    if os.path.exists("/usr/lib/systemd/system/karafsa-learn.timer") or os.path.exists("/etc/systemd/system/karafsa-learn.timer"):
+        action = ["--user", "start"] if cfg["ai_learn_enabled"] == "true" else ["--user", "stop"]
+        run(["systemctl"] + action + ["karafsa-learn.timer"])
+
+    run(["yad", "--info", "--title=Karafsa Ayarlari", "--text=Ayarlar uygulandi. Bazi degisikliklerin (tema, panel konumu) tam gorunmesi icin oturumu yeniden baslatman gerekebilir.", "--button=Tamam:0", "--timeout=6"])
+
+
+if __name__ == "__main__":
+    show_form()
+    sys.exit(0)
